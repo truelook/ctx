@@ -173,7 +173,7 @@ fn antigravity_session_key_from_path(path: &Path) -> String {
 
 pub(crate) fn source_import_file_matches(source: &SourceInfo, path: &Path) -> bool {
     match source.provider {
-        CaptureProvider::Codex | CaptureProvider::Pi | CaptureProvider::FactoryAiDroid => {
+        CaptureProvider::Codex | CaptureProvider::Pi | CaptureProvider::Omp | CaptureProvider::FactoryAiDroid => {
             path.extension().and_then(|ext| ext.to_str()) == Some("jsonl")
         }
         CaptureProvider::Claude => {
@@ -275,6 +275,14 @@ pub(crate) fn source_import_file_matches(source: &SourceInfo, path: &Path) -> bo
         CaptureProvider::OpenClaw => {
             path.extension().and_then(|ext| ext.to_str()) == Some("jsonl")
                 && path.starts_with(&source.path)
+        }
+        CaptureProvider::Grok => {
+            path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+                matches!(
+                    name,
+                    "summary.json" | "chat_history.jsonl" | "updates.jsonl"
+                )
+            }) && path.starts_with(&source.path)
         }
         CaptureProvider::Hermes
         | CaptureProvider::NanoClaw

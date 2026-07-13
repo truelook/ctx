@@ -26,9 +26,20 @@ const PI_DEFAULTS: &[ProviderDefaultLocation] = &[
         source_format: "pi_session_jsonl",
         source_kind: ProviderSourceKind::NativeHistory,
     },
+];
+
+const OMP_DEFAULTS: &[ProviderDefaultLocation] = &[
     ProviderDefaultLocation {
         path_components: &[".omp", "agent", "sessions"],
         source_format: "pi_session_jsonl",
+        source_kind: ProviderSourceKind::NativeHistory,
+    },
+];
+
+const GROK_DEFAULTS: &[ProviderDefaultLocation] = &[
+    ProviderDefaultLocation {
+        path_components: &[".grok", "sessions"],
+        source_format: "grok_session_tree",
         source_kind: ProviderSourceKind::NativeHistory,
     },
 ];
@@ -430,6 +441,22 @@ pub(super) const PROVIDER_SPECS: &[ProviderSourceSpec] = &[
         provider: CaptureProvider::Pi,
         display_name: "Pi",
         default_locations: PI_DEFAULTS,
+        import_support: ProviderImportSupport::Native,
+        catalog_support: ProviderCatalogSupport::None,
+        unsupported_reason: None,
+    },
+    ProviderSourceSpec {
+        provider: CaptureProvider::Omp,
+        display_name: "OMP (Oh My Pi)",
+        default_locations: OMP_DEFAULTS,
+        import_support: ProviderImportSupport::Native,
+        catalog_support: ProviderCatalogSupport::None,
+        unsupported_reason: None,
+    },
+    ProviderSourceSpec {
+        provider: CaptureProvider::Grok,
+        display_name: "Grok Build CLI",
+        default_locations: GROK_DEFAULTS,
         import_support: ProviderImportSupport::Native,
         catalog_support: ProviderCatalogSupport::None,
         unsupported_reason: None,

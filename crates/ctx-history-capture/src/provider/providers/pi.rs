@@ -21,7 +21,7 @@ use crate::common::io::{
     read_provider_jsonl_record_or_skip_oversized,
 };
 use crate::common::time::parse_optional_rfc3339_field;
-use crate::provider::adapter::PiSessionJsonlAdapter;
+use crate::provider::adapter::{OmpSessionJsonlAdapter, PiSessionJsonlAdapter};
 use crate::provider::importer::provider_cursor_stream;
 use crate::provider::native::{
     provider_capped_json, provider_policy_body, provider_policy_event_text,
@@ -54,16 +54,35 @@ impl ProviderCaptureAdapter for PiSessionJsonlAdapter {
         path: &Path,
         context: &ProviderAdapterContext,
     ) -> Result<ProviderNormalizationResult> {
-        normalize_pi_session_jsonl_path(path, context)
+        normalize_pi_session_jsonl_path(path, context, CaptureProvider::Pi)
+    }
+}
+
+impl ProviderCaptureAdapter for OmpSessionJsonlAdapter {
+    fn provider(&self) -> CaptureProvider {
+        CaptureProvider::Omp
+    }
+
+    fn source_format(&self) -> &str {
+        "pi_session_jsonl"
+    }
+
+    fn normalize_path(
+        &self,
+        path: &Path,
+        context: &ProviderAdapterContext,
+    ) -> Result<ProviderNormalizationResult> {
+        normalize_pi_session_jsonl_path(path, context, CaptureProvider::Omp)
     }
 }
 
 pub(crate) fn normalize_pi_session_jsonl_path(
     path: &Path,
     context: &ProviderAdapterContext,
+    provider: CaptureProvider,
 ) -> Result<ProviderNormalizationResult> {
     if fs::symlink_metadata(path)?.file_type().is_file() {
-        return normalize_pi_session_jsonl_file(path, context);
+        return normalize_pi_session_jsonl_file(path, context, provider);
     }
 
     let mut paths = Vec::new();
@@ -72,7 +91,11 @@ pub(crate) fn normalize_pi_session_jsonl_path(
     if paths.is_empty() {
         return Err(CaptureError::InvalidProviderTranscriptPath {
             path: path.to_path_buf(),
-            reason: native_jsonl_missing_reason(CaptureProvider::Pi),
+            reason: native_jsonl_missing_reason(if provider == CaptureProvider::Omp {
+                CaptureProvider::Pi
+            } else {
+                provider
+            }),
         });
     }
 
@@ -80,7 +103,7 @@ pub(crate) fn normalize_pi_session_jsonl_path(
     for path in paths {
         let mut file_context = context.clone();
         file_context.source_path = Some(path.clone());
-        let mut result = normalize_pi_session_jsonl_file(&path, &file_context)?;
+        let mut result = normalize_pi_session_jsonl_file(&path, &file_context, provider)?;
         merged.summary.merge(result.summary);
         merged.captures.append(&mut result.captures);
         merged.files_touched.append(&mut result.files_touched);
@@ -91,6 +114,7 @@ pub(crate) fn normalize_pi_session_jsonl_path(
 pub(crate) fn normalize_pi_session_jsonl_file(
     path: &Path,
     context: &ProviderAdapterContext,
+    provider: CaptureProvider,
 ) -> Result<ProviderNormalizationResult> {
     ensure_regular_provider_transcript_file(path)?;
     let file = File::open(path)?;
@@ -151,7 +175,7 @@ pub(crate) fn normalize_pi_session_jsonl_file(
             });
             continue;
         };
-        match pi_session_capture(header, Some(value), line_number, context) {
+        match pi_session_capture(header, Some(value), line_number, context, provider) {
             Ok(capture) => {
                 if capture
                     .event
@@ -228,6 +252,7 @@ pub(crate) fn pi_session_capture(
     entry: Option<Value>,
     line_number: usize,
     context: &ProviderAdapterContext,
+    provider: CaptureProvider,
 ) -> Result<ProviderCaptureEnvelope> {
     let event = entry
         .map(|entry| pi_session_event(header, &entry, line_number))
@@ -236,7 +261,7 @@ pub(crate) fn pi_session_capture(
         event.cursor.as_ref().map(|cursor| ProviderCursorRange {
             before: None,
             after: Some(ProviderCursorCheckpoint {
-                stream: provider_cursor_stream(CaptureProvider::Pi, "pi_session_jsonl"),
+                stream: provider_cursor_stream(provider, "pi_session_jsonl"),
                 cursor: cursor.clone(),
                 observed_at: event.occurred_at,
             }),
@@ -245,7 +270,7 @@ pub(crate) fn pi_session_capture(
 
     Ok(ProviderCaptureEnvelope {
         schema_version: PROVIDER_CAPTURE_ENVELOPE_SCHEMA_VERSION,
-        provider: CaptureProvider::Pi,
+        provider,
         source: ProviderSourceEnvelope {
             source_format: "pi_session_jsonl".to_owned(),
             machine_id: context.machine_id.clone(),

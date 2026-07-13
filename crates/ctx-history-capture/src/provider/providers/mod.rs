@@ -8,6 +8,7 @@ pub(crate) mod deepagents;
 pub(crate) mod firebender;
 pub(crate) mod forgecode;
 pub(crate) mod goose;
+pub(crate) mod grok;
 pub(crate) mod hermes;
 pub(crate) mod junie;
 pub(crate) mod kimi;

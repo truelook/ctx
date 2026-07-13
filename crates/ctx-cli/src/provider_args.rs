@@ -5,6 +5,9 @@ use ctx_history_core::CaptureProvider;
 pub(crate) enum NativeProviderArg {
     Codex,
     Pi,
+    Omp,
+    #[value(name = "grok", alias = "grok-build", alias = "grok_cli", alias = "grok-cli")]
+    Grok,
     #[value(alias = "claude-code")]
     Claude,
     #[value(name = "opencode", alias = "open-code")]
@@ -101,6 +104,9 @@ pub(crate) enum NativeProviderArg {
 pub(crate) enum ProviderArg {
     Codex,
     Pi,
+    Omp,
+    #[value(name = "grok", alias = "grok-build", alias = "grok_cli", alias = "grok-cli")]
+    Grok,
     #[value(alias = "claude-code")]
     Claude,
     #[value(name = "opencode", alias = "open-code")]
@@ -213,6 +219,8 @@ impl NativeProviderArg {
         match self {
             Self::Codex => CaptureProvider::Codex,
             Self::Pi => CaptureProvider::Pi,
+            Self::Omp => CaptureProvider::Omp,
+            Self::Grok => CaptureProvider::Grok,
             Self::Claude => CaptureProvider::Claude,
             Self::OpenCode => CaptureProvider::OpenCode,
             Self::Kilo => CaptureProvider::Kilo,
@@ -284,6 +292,8 @@ impl ProviderArg {
         match self {
             Self::Codex => CaptureProvider::Codex,
             Self::Pi => CaptureProvider::Pi,
+            Self::Omp => CaptureProvider::Omp,
+            Self::Grok => CaptureProvider::Grok,
             Self::Claude => CaptureProvider::Claude,
             Self::OpenCode => CaptureProvider::OpenCode,
             Self::Kilo => CaptureProvider::Kilo,
@@ -331,6 +341,8 @@ impl ProviderArg {
         match self {
             Self::Codex => "codex",
             Self::Pi => "pi",
+            Self::Omp => "omp",
+            Self::Grok => "grok",
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
             Self::Kilo => "kilo",
@@ -381,6 +393,8 @@ pub(crate) fn cli_supported_provider(provider: CaptureProvider) -> bool {
         CaptureProvider::Codex
             | CaptureProvider::Claude
             | CaptureProvider::Pi
+            | CaptureProvider::Omp
+            | CaptureProvider::Grok
             | CaptureProvider::OpenCode
             | CaptureProvider::Kilo
             | CaptureProvider::KiroCli

@@ -85,6 +85,8 @@ import_options!(
     CustomHistoryJsonlV1ImportOptions,
     CodexHistoryImportOptions,
     PiSessionImportOptions,
+    OmpSessionImportOptions,
+    GrokSessionImportOptions,
     ClaudeProjectsImportOptions,
     ClineTaskJsonImportOptions,
     RooTaskJsonImportOptions,

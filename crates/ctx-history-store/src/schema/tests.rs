@@ -1445,6 +1445,24 @@ fn schema_v46_adds_mimocode_provider_checks() {
     );
 }
 
+#[test]
+fn schema_v47_adds_omp_and_grok_provider_checks() {
+    assert_provider_migration_accepts(
+        46,
+        "omp",
+        "pi_session_jsonl",
+        "/tmp/omp",
+        "/tmp/omp/agent/sessions",
+    );
+    assert_provider_migration_accepts(
+        46,
+        "grok",
+        "grok_session_tree",
+        "/tmp/grok/sessions",
+        "/tmp/grok/sessions",
+    );
+}
+
 fn assert_provider_migration_accepts(
     legacy_version: i64,
     provider: &str,

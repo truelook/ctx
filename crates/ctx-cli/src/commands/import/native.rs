@@ -177,6 +177,28 @@ fn import_one_source_inner_batched(
                 },
             )
             .map_err(anyhow::Error::from),
+            CaptureProvider::Omp => import_omp_session_jsonl(
+                &source.path,
+                store,
+                OmpSessionImportOptions {
+                    source_path: Some(source.path.clone()),
+                    history_record_id: Some(record_id),
+                    allow_partial_failures,
+                    ..OmpSessionImportOptions::default()
+                },
+            )
+            .map_err(anyhow::Error::from),
+            CaptureProvider::Grok => import_grok_session_tree(
+                &source.path,
+                store,
+                GrokSessionImportOptions {
+                    source_path: Some(source.path.clone()),
+                    history_record_id: Some(record_id),
+                    allow_partial_failures,
+                    ..GrokSessionImportOptions::default()
+                },
+            )
+            .map_err(anyhow::Error::from),
             CaptureProvider::Claude => import_claude_projects_jsonl_tree(
                 &source.path,
                 store,

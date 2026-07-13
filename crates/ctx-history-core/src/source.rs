@@ -21,6 +21,8 @@ text_enum! {
         Codex => "codex",
         Claude => "claude",
         Pi => "pi",
+        Omp => "omp",
+        Grok => "grok",
         OpenCode => "opencode",
         Kilo => "kilo",
         KiroCli => "kiro_cli",

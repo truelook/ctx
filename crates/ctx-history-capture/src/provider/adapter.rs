@@ -172,6 +172,12 @@ pub struct CodexSessionJsonlAdapter;
 pub struct PiSessionJsonlAdapter;
 
 #[derive(Debug, Clone, Copy, Default)]
+pub struct OmpSessionJsonlAdapter;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GrokSessionTreeAdapter;
+
+#[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeProjectsJsonlAdapter;
 
 #[derive(Debug, Clone, Copy, Default)]

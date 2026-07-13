@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
 use ctx_history_core::{
     AgentType, CaptureProvider, EventRole, EventType, Fidelity, ProviderCaptureEnvelope,
     ProviderCursorCheckpoint, ProviderCursorRange, ProviderEventEnvelope, ProviderSessionEnvelope,
@@ -254,15 +254,43 @@ pub(crate) fn normalize_native_jsonl_session_file(
     };
     let (provider_session_id, parent_provider_session_id, external_agent_id, agent_type) =
         native_jsonl_path_session(provider, path, &header, &native_session_id);
-    let started_at = native_jsonl_timestamp(&header)
-        .or_else(|| native_jsonl_header_start_time(provider, &header))
-        .unwrap_or(context.imported_at);
-    let cwd = native_jsonl_header_cwd(provider, &header);
+    let started_at = {
+        let mut candidates: Vec<DateTime<Utc>> = Vec::new();
+        if let Some(ts) = native_jsonl_timestamp(&header)
+            .or_else(|| native_jsonl_header_start_time(provider, &header))
+        {
+            candidates.push(ts);
+        }
+        if provider == CaptureProvider::Cursor {
+            if let Some(ts) = cursor_timestamp_from_value(&header) {
+                candidates.push(ts);
+            }
+            for (_, value) in &rows {
+                if let Some(ts) =
+                    native_jsonl_timestamp(value).or_else(|| cursor_timestamp_from_value(value))
+                {
+                    candidates.push(ts);
+                }
+            }
+        }
+        candidates.into_iter().min().unwrap_or(context.imported_at)
+    };
+    let cwd = native_jsonl_header_cwd(provider, &header).or_else(|| {
+        (provider == CaptureProvider::Cursor)
+            .then(|| cursor_cwd_from_path(path))
+            .flatten()
+    });
     let is_subagent = parent_provider_session_id.is_some() || agent_type == AgentType::Subagent;
     let raw_source_path = path.display().to_string();
 
     for (line_number, value) in rows {
-        let occurred_at = native_jsonl_timestamp(&value).unwrap_or(started_at);
+        let occurred_at = native_jsonl_timestamp(&value)
+            .or_else(|| {
+                (provider == CaptureProvider::Cursor)
+                    .then(|| cursor_timestamp_from_value(&value))
+                    .flatten()
+            })
+            .unwrap_or(started_at);
         let event = native_jsonl_event(provider, source_format, &value, line_number, occurred_at);
         if let Some(event) = &event {
             result
@@ -454,13 +482,31 @@ pub(crate) fn native_jsonl_path_session(
             )
         }
         CaptureProvider::Cursor => {
-            let session = path
-                .parent()
-                .and_then(Path::file_name)
-                .and_then(|name| name.to_str())
-                .unwrap_or(native_session_id)
-                .to_owned();
-            (session, None, None, AgentType::Primary)
+            let is_subagent = path
+                .components()
+                .any(|component| component.as_os_str() == "subagents");
+            if is_subagent {
+                let session = path
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(native_session_id)
+                    .to_owned();
+                let parent = path
+                    .parent() // .../subagents
+                    .and_then(Path::parent) // .../<parent-session>
+                    .and_then(Path::file_name)
+                    .and_then(|name| name.to_str())
+                    .map(str::to_owned);
+                (session, parent, None, AgentType::Subagent)
+            } else {
+                let session = path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(native_session_id)
+                    .to_owned();
+                (session, None, None, AgentType::Primary)
+            }
         }
         _ => (native_session_id.to_owned(), None, None, AgentType::Primary),
     }
@@ -971,4 +1017,195 @@ pub(crate) fn native_jsonl_content_has(value: &Value, expected: &str) -> bool {
                 .any(|block| block.get("type").and_then(Value::as_str) == Some(expected))
         })
         .unwrap_or(false)
+}
+
+
+/// Parse Cursor's embedded human timestamps, e.g.
+/// `<timestamp>Saturday, Jul 11, 2026, 10:30 AM (UTC-4)</timestamp>`
+pub(crate) fn cursor_timestamp_from_value(value: &Value) -> Option<DateTime<Utc>> {
+    let text = value
+        .pointer("/message/content")
+        .or_else(|| value.get("content"))
+        .and_then(provider_value_text)
+        .or_else(|| value.get("text").and_then(Value::as_str).map(str::to_owned))?;
+    cursor_timestamp_from_text(&text)
+}
+
+pub(crate) fn cursor_timestamp_from_text(text: &str) -> Option<DateTime<Utc>> {
+    let start = text.find("<timestamp>")? + "<timestamp>".len();
+    let end = text[start..].find("</timestamp>")? + start;
+    let raw = text[start..end].trim();
+    parse_cursor_human_timestamp(raw)
+}
+
+pub(crate) fn parse_cursor_human_timestamp(raw: &str) -> Option<DateTime<Utc>> {
+    // Formats observed:
+    // "Saturday, Jul 11, 2026, 10:30 AM (UTC-4)"
+    // "Friday, Jul 10, 2026, 2:39 PM (UTC-4)"
+    let raw = raw.trim();
+    let (datetime_part, tz_part) = if let Some(idx) = raw.rfind(" (UTC") {
+        (&raw[..idx], &raw[idx + 2..raw.len().saturating_sub(1)])
+    } else {
+        (raw, "UTC")
+    };
+    // Drop leading weekday if present
+    let datetime_part = datetime_part
+        .split_once(", ")
+        .map(|(_, rest)| rest)
+        .unwrap_or(datetime_part);
+
+    // "Jul 11, 2026, 10:30 AM"
+    let parts: Vec<&str> = datetime_part.split(", ").collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let month_day = parts[0].trim(); // Jul 11
+    let year: i32 = parts[1].trim().parse().ok()?;
+    let time_part = if parts.len() >= 3 {
+        parts[2].trim()
+    } else {
+        "12:00 AM"
+    };
+
+    let mut md = month_day.split_whitespace();
+    let mon = md.next()?;
+    let day: u32 = md.next()?.parse().ok()?;
+    let month = match mon {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+
+    let (clock, meridiem) = {
+        let mut bits = time_part.split_whitespace();
+        let clock = bits.next()?;
+        let meridiem = bits.next().unwrap_or("AM");
+        (clock, meridiem)
+    };
+    let (hour_s, minute_s) = clock.split_once(':')?;
+    let mut hour: u32 = hour_s.parse().ok()?;
+    let minute: u32 = minute_s.parse().ok()?;
+    let mer = meridiem.to_ascii_uppercase();
+    if mer == "PM" && hour < 12 {
+        hour += 12;
+    } else if mer == "AM" && hour == 12 {
+        hour = 0;
+    }
+
+    let naive = NaiveDate::from_ymd_opt(year, month, day)?.and_hms_opt(hour, minute, 0)?;
+
+    // tz_part like "UTC-4" or "UTC+5:30" or "UTC"
+    let offset_secs = parse_utc_offset_label(tz_part)?;
+    let offset = FixedOffset::east_opt(offset_secs)?;
+    Some(offset.from_local_datetime(&naive).single()?.with_timezone(&Utc))
+}
+
+fn parse_utc_offset_label(label: &str) -> Option<i32> {
+    let label = label.trim();
+    if label == "UTC" || label == "GMT" {
+        return Some(0);
+    }
+    let rest = label.strip_prefix("UTC")?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let sign = match rest.chars().next()? {
+        '+' => 1,
+        '-' => -1,
+        _ => return None,
+    };
+    let body = &rest[1..];
+    let (h, m) = if let Some((h, m)) = body.split_once(':') {
+        (h.parse::<i32>().ok()?, m.parse::<i32>().ok()?)
+    } else {
+        (body.parse::<i32>().ok()?, 0)
+    };
+    Some(sign * (h * 3600 + m * 60))
+}
+
+/// Derive a workspace path from Cursor's projects/<slug>/agent-transcripts/... layout.
+pub(crate) fn cursor_cwd_from_path(path: &Path) -> Option<String> {
+    let components: Vec<&str> = path
+        .components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .collect();
+    let projects_idx = components.iter().position(|c| *c == "projects")?;
+    let slug = components.get(projects_idx + 1)?;
+    if *slug == "empty-window" {
+        return None;
+    }
+    // Users-scottanderson-workspace-tl-pulse -> /Users/scottanderson/workspace/tl/pulse
+    if let Some(rest) = slug.strip_prefix("Users-") {
+        // rest: scottanderson-workspace-tl-pulse
+        // Heuristic: home is /Users/<user>, then remaining segments after first token
+        let mut parts = rest.split('-').collect::<Vec<_>>();
+        if parts.is_empty() {
+            return None;
+        }
+        let user = parts.remove(0);
+        if parts.is_empty() {
+            return Some(format!("/Users/{user}"));
+        }
+        // Common pattern: <user>-workspace-... or <user>-Library-...
+        return Some(format!("/Users/{user}/{}", parts.join("/")));
+    }
+    if let Some(rest) = slug.strip_prefix("Users-scottanderson-cursor-worktrees-") {
+        return Some(format!(
+            "/Users/scottanderson/.cursor/worktrees/{}",
+            rest.replace('-', "/")
+        ));
+    }
+    None
+}
+
+
+#[cfg(test)]
+mod cursor_timestamp_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_cursor_human_timestamp_with_offset() {
+        let ts = parse_cursor_human_timestamp("Saturday, Jul 11, 2026, 10:30 AM (UTC-4)")
+            .expect("parse");
+        // 10:30 AM EDT = 14:30 UTC
+        assert_eq!(ts.to_rfc3339(), "2026-07-11T14:30:00+00:00");
+    }
+
+    #[test]
+    fn extracts_timestamp_from_cursor_message_value() {
+        let value = json!({
+            "role": "user",
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "text",
+                    "text": "<timestamp>Friday, Jul 10, 2026, 2:39 PM (UTC-4)</timestamp>\n<user_query>\nhello grill-with-docs\n</user_query>"
+                }]
+            }
+        });
+        let ts = cursor_timestamp_from_value(&value).expect("ts");
+        assert_eq!(ts.to_rfc3339(), "2026-07-10T18:39:00+00:00");
+    }
+
+    #[test]
+    fn derives_cwd_from_cursor_project_slug() {
+        let path = PathBuf::from(
+            "/Users/scottanderson/.cursor/projects/Users-scottanderson-workspace-tl-pulse/agent-transcripts/abc/abc.jsonl",
+        );
+        assert_eq!(
+            cursor_cwd_from_path(&path).as_deref(),
+            Some("/Users/scottanderson/workspace/tl/pulse")
+        );
+    }
 }

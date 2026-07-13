@@ -23,7 +23,8 @@ pub(super) fn default_location_import_probe(
             path_is_file_probe(path)
         }
         CaptureProvider::Codex => has_jsonl_file_under_matching(path, 10_000, |_| true),
-        CaptureProvider::Pi => has_jsonl_file_under_matching(path, 10_000, |_| true),
+        CaptureProvider::Pi | CaptureProvider::Omp => has_jsonl_file_under_matching(path, 10_000, |_| true),
+        CaptureProvider::Grok => has_grok_session_tree(path, 10_000),
         CaptureProvider::OpenCode => path_is_file_probe(path),
         CaptureProvider::Kilo => path_is_file_probe(path),
         CaptureProvider::MiMoCode => path_is_file_probe(path),
@@ -703,4 +704,41 @@ fn has_task_json_file_under_matching(
 fn path_has_component(path: &Path, expected: &str) -> bool {
     path.components()
         .any(|component| component.as_os_str().to_str() == Some(expected))
+}
+
+fn has_grok_session_tree(root: &Path, max_entries: usize) -> BoundedProbe {
+    // Session dirs contain summary.json
+    has_named_file_under_matching(root, max_entries, "summary.json")
+}
+
+fn has_named_file_under_matching(root: &Path, max_entries: usize, file_name: &str) -> BoundedProbe {
+    match path_is_dir_probe(root) {
+        BoundedProbe::Found => {}
+        other => return other,
+    }
+    let mut stack = vec![root.to_path_buf()];
+    let mut seen = 0usize;
+    while let Some(dir) = stack.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => return BoundedProbe::IoError,
+        };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > max_entries {
+                return BoundedProbe::NotFound;
+            }
+            let path = entry.path();
+            let meta = match entry.file_type() {
+                Ok(meta) => meta,
+                Err(_) => continue,
+            };
+            if meta.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|n| n.to_str()) == Some(file_name) {
+                return BoundedProbe::Found;
+            }
+        }
+    }
+    BoundedProbe::NotFound
 }

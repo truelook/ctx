@@ -5,7 +5,8 @@ use ctx_history_store::Store;
 use crate::provider::adapter::{
     AuggieSessionJsonAdapter, ClaudeProjectsJsonlAdapter, ClineTaskJsonAdapter,
     CodeBuddyHistoryJsonAdapter, CrushSqliteAdapter, GooseSessionsSqliteAdapter,
-    HermesSqliteAdapter, JunieSessionEventsAdapter, OpenClawJsonlAdapter, PiSessionJsonlAdapter,
+    GrokSessionTreeAdapter, HermesSqliteAdapter, JunieSessionEventsAdapter, OpenClawJsonlAdapter,
+    OmpSessionJsonlAdapter, PiSessionJsonlAdapter,
     ProviderCaptureAdapter, RooTaskJsonAdapter,
 };
 use crate::provider::importer::{
@@ -16,7 +17,8 @@ use crate::{
     AuggieImportOptions, ClaudeProjectsImportOptions, ClineTaskJsonImportOptions,
     CodeBuddyImportOptions, CrushSqliteImportOptions, GooseSessionsSqliteImportOptions,
     HermesSqliteImportOptions, JunieImportOptions, NormalizedProviderImportOptions,
-    OpenClawImportOptions, PiSessionImportOptions, ProviderAdapterContext, ProviderImportSummary,
+    GrokSessionImportOptions, OpenClawImportOptions, OmpSessionImportOptions, PiSessionImportOptions,
+    ProviderAdapterContext, ProviderImportSummary,
     Result, RooTaskJsonImportOptions, TraeImportOptions,
 };
 
@@ -45,6 +47,73 @@ pub fn import_pi_session_jsonl(
         normalization,
         NormalizedProviderImportOptions {
             history_record_id: options.history_record_id,
+            persist_cursors: true,
+            wrap_transaction: true,
+            fast_event_inserts: true,
+        },
+    )
+}
+
+
+pub fn import_omp_session_jsonl(
+    path: impl AsRef<Path>,
+    store: &mut Store,
+    options: OmpSessionImportOptions,
+) -> Result<ProviderImportSummary> {
+    let path = path.as_ref();
+    let source_path = options
+        .source_path
+        .clone()
+        .unwrap_or_else(|| path.to_path_buf());
+    let normalization = OmpSessionJsonlAdapter.normalize_path(
+        path,
+        &ProviderAdapterContext {
+            machine_id: options.machine_id,
+            source_path: Some(source_path),
+            source_root: None,
+            imported_at: options.imported_at,
+        },
+    )?;
+
+    import_normalized_provider_captures(
+        store,
+        normalization,
+        NormalizedProviderImportOptions {
+            history_record_id: options.history_record_id,
+            allow_partial_failures: options.allow_partial_failures,
+            persist_cursors: true,
+            wrap_transaction: true,
+            fast_event_inserts: true,
+        },
+    )
+}
+
+pub fn import_grok_session_tree(
+    path: impl AsRef<Path>,
+    store: &mut Store,
+    options: GrokSessionImportOptions,
+) -> Result<ProviderImportSummary> {
+    let path = path.as_ref();
+    let source_path = options
+        .source_path
+        .clone()
+        .unwrap_or_else(|| path.to_path_buf());
+    let normalization = GrokSessionTreeAdapter.normalize_path(
+        path,
+        &ProviderAdapterContext {
+            machine_id: options.machine_id,
+            source_path: Some(source_path),
+            source_root: None,
+            imported_at: options.imported_at,
+        },
+    )?;
+
+    import_normalized_provider_captures(
+        store,
+        normalization,
+        NormalizedProviderImportOptions {
+            history_record_id: options.history_record_id,
+            allow_partial_failures: options.allow_partial_failures,
             persist_cursors: true,
             wrap_transaction: true,
             fast_event_inserts: true,
