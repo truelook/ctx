@@ -183,7 +183,6 @@ fn import_one_source_inner_batched(
                 OmpSessionImportOptions {
                     source_path: Some(source.path.clone()),
                     history_record_id: Some(record_id),
-                    allow_partial_failures,
                     ..OmpSessionImportOptions::default()
                 },
             )
@@ -194,7 +193,6 @@ fn import_one_source_inner_batched(
                 GrokSessionImportOptions {
                     source_path: Some(source.path.clone()),
                     history_record_id: Some(record_id),
-                    allow_partial_failures,
                     ..GrokSessionImportOptions::default()
                 },
             )
