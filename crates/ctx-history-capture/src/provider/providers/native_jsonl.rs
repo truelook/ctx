@@ -273,7 +273,14 @@ pub(crate) fn normalize_native_jsonl_session_file(
                 }
             }
         }
-        candidates.into_iter().min().unwrap_or(context.imported_at)
+        let from_messages = candidates.into_iter().min();
+        from_messages
+            .or_else(|| {
+                (provider == CaptureProvider::Cursor)
+                    .then(|| path_mtime_utc(path))
+                    .flatten()
+            })
+            .unwrap_or(context.imported_at)
     };
     let cwd = native_jsonl_header_cwd(provider, &header).or_else(|| {
         (provider == CaptureProvider::Cursor)
@@ -1134,7 +1141,14 @@ fn parse_utc_offset_label(label: &str) -> Option<i32> {
 }
 
 /// Derive a workspace path from Cursor's projects/<slug>/agent-transcripts/... layout.
-pub(crate) fn cursor_cwd_from_path(path: &Path) -> Option<String> {
+pub(crate) 
+fn path_mtime_utc(path: &Path) -> Option<DateTime<Utc>> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    let datetime = DateTime::<Utc>::from(modified);
+    Some(datetime)
+}
+
+fn cursor_cwd_from_path(path: &Path) -> Option<String> {
     let components: Vec<&str> = path
         .components()
         .filter_map(|c| c.as_os_str().to_str())
