@@ -254,6 +254,10 @@ pub(crate) fn normalize_native_jsonl_session_file(
     };
     let (provider_session_id, parent_provider_session_id, external_agent_id, agent_type) =
         native_jsonl_path_session(provider, path, &header, &native_session_id);
+    // Prefer real provider clocks over import wall-clock.
+    // session_start / meta rows often lack timestamps (Factory, etc.); scan
+    // message rows, then file mtime — never stamp the whole session as "now"
+    // just because the header was metadata-only.
     let started_at = {
         let mut candidates: Vec<DateTime<Utc>> = Vec::new();
         if let Some(ts) = native_jsonl_timestamp(&header)
@@ -265,21 +269,20 @@ pub(crate) fn normalize_native_jsonl_session_file(
             if let Some(ts) = cursor_timestamp_from_value(&header) {
                 candidates.push(ts);
             }
-            for (_, value) in &rows {
-                if let Some(ts) =
-                    native_jsonl_timestamp(value).or_else(|| cursor_timestamp_from_value(value))
-                {
+        }
+        for (_, value) in &rows {
+            if let Some(ts) = native_jsonl_timestamp(value) {
+                candidates.push(ts);
+            }
+            if provider == CaptureProvider::Cursor {
+                if let Some(ts) = cursor_timestamp_from_value(value) {
                     candidates.push(ts);
                 }
             }
         }
         let from_messages = candidates.into_iter().min();
         from_messages
-            .or_else(|| {
-                (provider == CaptureProvider::Cursor)
-                    .then(|| path_mtime_utc(path))
-                    .flatten()
-            })
+            .or_else(|| path_mtime_utc(path))
             .unwrap_or(context.imported_at)
     };
     let cwd = native_jsonl_header_cwd(provider, &header).or_else(|| {
